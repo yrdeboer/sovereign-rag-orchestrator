@@ -40,8 +40,7 @@ and typed the code myself along the way.
 
 The first weeks were devoted to studying the most famous AI publications:
 - Dropout (2014)
-- Layer Normalization (2016)
-- Attention is all you Need (2020)
+- Layer Normalization (2016) Attention is all you Need (2020)
 - Language Models are Few Shot Learners (2020)
 
 After which, I dissected the GPT architecture the famous "Karpathy way".
@@ -74,16 +73,87 @@ I have not taken the time to make this code hard enough for real production
 For example, it uses files on disk as "database" and the error handling
 should be much more considerate. Ah, and no tests ... 
 
-## Sovereign orchestration layer
+## Sovereign orchestration layer and
 The repo contains the core of an agentic chat of a virtual nameless insurance company.
 The chat bot may answer questions of customers specifically about the status
 of their policies and the policy conditions.
 
-The architecture is designed as a Sovereign Orchestration Layer. While it currently utilizes Azure OpenAI
+The architecture is depicted in Figure 1 below. It is designed as a Sovereign Orchestration Layer. While it currently utilizes Azure OpenAI
 for raw token inference , the core logic, stateful session management , hybrid retrieval fusion , and evaluation
 guardrails  are strictly decoupled from the model provider. This design allows for a seamless future migration
 to fully local, open-source models (like Llama-3 or Mistral) running on sovereign infrastructure, without
 changing a single line of application logic.
+
+<p align="center">
+
+```mermaid
+flowchart TD
+%% Subgraph 1: Session & Context Management
+%% Manages persistent sessions and initial system prompts
+subgraph Sessie ["1. Session & Context Management"]
+U["User Query & Session ID"] --> SM["PersistentSessionManager(Load Chat History)"]
+SM --> CTX["Assemble Message History(Includes Insurance System Prompt)"]
+end
+
+%% Subgraph 2: Stateful Agent Loop
+%% Core reasoning loop using Azure OpenAI chat model[cite: 1, 2]
+subgraph AgentKern ["2. Stateful Agent Loop"]
+    CTX --> AGENT["Azure OpenAI Chat Model<br/>(AZ_DEPL_NAME_CHAT)"]
+    AGENT --> REASON["Generate 'Thought' & Action Plan"]
+    REASON --> DEC_TOOL{"Tool Call<br/>Triggered?"}
+end
+
+%% Subgraph 3: Tool Routing
+%% Directs tool calls to policy lookup or hybrid RAG search[cite: 1]
+subgraph ToolRouting ["3. Tool Execution & Routing"]
+    DEC_TOOL -->|get_policy_status| DB["db_search.get_policy_status<br/>(Check Policy Status)"]
+    DEC_TOOL -->|search_policy_conditions| RAG_START["rag.search_policy_conditions<br/>(Search Policy Conditions)"]
+    DB --> TOOL_OUT["Tool Result Message"]
+end
+
+%% Subgraph 4: Hybrid RAG Pipeline
+%% Multi-stage retrieval combining dense vector search, BM25, RRF, and LLM re-ranking[cite: 2, 4, 5]
+subgraph HybridRAG ["4. Hybrid RAG Pipeline (rag.py)"]
+    RAG_START --> FAISS["Dense Vector Search<br/>(FAISS Index + Azure Embeddings)"]
+    RAG_START --> BM25["Sparse Keyword Search<br/>(Custom Tokenizer + BM25 Scorer)"]
+    FAISS --> RRF["Reciprocal Rank Fusion<br/>(RRF Score: k=60)"]
+    BM25 --> RRF
+    RRF -->|Top 10 Chunks| RERANK["LLM Re-ranker<br/>(AZ_DEPL_NAME_CHAT_RERANKER)"]
+    RERANK -->|Top 3 Chunks| FORMAT["Format Context Text<br/>(Metadata: Source, Page Numbers)"]
+    FORMAT --> TOOL_OUT
+end
+
+TOOL_OUT -->|Append observation to messages| AGENT
+
+%% Subgraph 5: Internal Auditor & Verification Loop
+%% Critical evaluation model verifying candidate answers against retrieved chunks[cite: 1, 2]
+subgraph AuditLoop ["5. Internal Auditor & Validation (agent.py)"]
+    DEC_TOOL -->|No: Candidate Response| AUDIT["Internal Auditor Model<br/>(AZ_DEPL_NAME_INT_AUDITOR)"]
+    AUDIT -->|"Evaluate response against factual chunks"| JSON_EVAL{"JSON Evaluation<br/>(correction_needed / try_again)"}
+    
+    JSON_EVAL -->|try_again = True & can_retry| RETRY["Append Auditor Feedback<br/>(role: developer)"]
+    JSON_EVAL -->|correction_needed = Yes| OVERWRITE["Replace response with<br/>corrected answer"]
+    JSON_EVAL -->|No correction needed| PASS["Keep original response"]
+end
+
+RETRY -->|Retry Loop: Revise reasoning| AGENT
+
+%% Subgraph 6: Memory Management & Output Persistence
+%% Context window compression and persistent session storage[cite: 1, 2, 3]
+subgraph OutputPersist ["6. Memory Management & Output"]
+    OVERWRITE --> CHECK_HIST{"Message Count > 10?"}
+    PASS --> CHECK_HIST
+    CHECK_HIST -->|Yes| SUMM["utils.summarise_history<br/>(AZ_DEPL_NAME_CHAT_SUMMARISER)"]
+    CHECK_HIST -->|No| SAVE["PersistentSessionManager.save_history<br/>(Persist Session to Pickle)"]
+    SUMM --> SAVE
+    SAVE --> FINAL_OUT["Final Validated Response to Client"]
+end
+```
+
+  <br>
+  <em align=center><b>Figure 1: </b>Architecture diagram showing the end-to-end agentic workflow, integrating persistent session management, tool routing, a hybrid RAG pipeline (combining FAISS dense vector search and BM25 keyword matching via Reciprocal Rank Fusion and LLM re-ranking) and a dedicated internal auditor model that validates factual alignment against retrieved policy context to trigger automated self-correction loops</em>
+</p>
+
 
 # Overview of repo files
 
