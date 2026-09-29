@@ -40,7 +40,8 @@ and typed the code myself along the way.
 
 The first weeks were devoted to studying the most famous AI publications:
 - Dropout (2014)
-- Layer Normalization (2016) Attention is all you Need (2020)
+- Layer Normalization (2016)
+- Attention is all you Need (2020)
 - Language Models are Few Shot Learners (2020)
 
 After which, I dissected the GPT architecture the famous "Karpathy way".
